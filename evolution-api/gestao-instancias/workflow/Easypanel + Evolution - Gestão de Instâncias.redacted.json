@@ -123,12 +123,6 @@
               "name": "url_evolution",
               "value": "https://evo-api.energialimpa.live",
               "type": "string"
-            },
-            {
-              "id": "key_global",
-              "name": "global_api_key",
-              "value": "REDACTED_SECRET_USE_N8N_CREDENTIAL",
-              "type": "string"
             }
           ]
         },

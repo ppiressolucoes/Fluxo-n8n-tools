@@ -1,0 +1,760 @@
+{
+  "name": "Easypanel + Evolution - Gestão de Instâncias V2 - Happy Path",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 4 * * *"
+            }
+          ]
+        }
+      },
+      "id": "e8b0e3b8-8c05-4022-9ace-40446b4e1218",
+      "name": "Cron (Diário às 4h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "inst1",
+              "name": "instancias",
+              "value": "[\"atendimento\", \"pessoal\"]",
+              "type": "array"
+            },
+            {
+              "id": "url_api",
+              "name": "url_evolution",
+              "value": "https://evo-api.energialimpa.live",
+              "type": "string"
+            },
+            {
+              "id": "stabilization",
+              "name": "estabilizacao_segundos",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "force_restart",
+              "name": "forcar_restart",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "restart_states",
+              "name": "reiniciar_em_estados",
+              "value": "[\"close\"]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d198b495-c24d-4002-9763-ac7ae453efc0",
+      "name": "INFO",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1056,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('INFO').first().json.url_evolution }}/instance/fetchInstances",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "9e9cdf9e-a7a5-4aab-9cbd-fb256195e7df",
+      "name": "Listar Instâncias",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -832,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TSGaCshT6jwZr8dI",
+          "name": "EvolutionApi Flow"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const cfg = $('INFO').first().json;\nconst raw = $input.first()?.json ?? {};\nconst body = raw.body ?? raw;\nconst discovered = Array.isArray(body) ? body : (Array.isArray(body.instances) ? body.instances : []);\nconst discoveredNames = discovered.map((item) => typeof item === 'string' ? item : (item.name ?? item.instanceName)).filter(Boolean);\nconst configured = Array.isArray(cfg.instancias) ? cfg.instancias : [];\nconst selected = configured.length ? configured : discoveredNames;\nreturn [{ json: { instancias: selected, descoberta_http: raw.statusCode ?? null, descoberta_ok: Number(raw.statusCode ?? 200) >= 200 && Number(raw.statusCode ?? 200) < 300, instancias_encontradas: discoveredNames } }];"
+      },
+      "id": "b2980cb1-11d2-4bda-92fd-3a062397ae4d",
+      "name": "Preparar Instâncias",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -608,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "instancias",
+        "options": {}
+      },
+      "id": "ed1fc975-5ac1-4e0e-8108-89e539a55d5b",
+      "name": "Processar Cada Instância",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "cf0da4c9-afd6-4bfc-a9a4-f9bcd5b25135",
+      "name": "Loop",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('INFO').first().json.url_evolution }}/instance/connectionState/{{ encodeURIComponent($json.instancias) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "42dc4434-ae44-4c54-adce-ef83d566edea",
+      "name": "Consultar Estado Inicial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        64,
+        -160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TSGaCshT6jwZr8dI",
+          "name": "EvolutionApi Flow"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $input.first()?.json ?? {};\nconst loopItem = $('Loop').item.json;\nconst body = raw.body ?? raw;\nconst state = body?.instance?.state ?? body?.state ?? body?.connectionStatus?.state ?? null;\nreturn [{ json: { instancia: loopItem.instancias ?? loopItem.instancia, estado_anterior: state, estado_inicial_http: raw.statusCode ?? null, estado_inicial_resposta: body, estado_inicial_erro: raw.error?.message ?? body?.message ?? null } }];"
+      },
+      "id": "96ce44f9-a07c-4d22-923f-36b2a9f502e5",
+      "name": "Normalizar Estado Inicial",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const cfg = $('INFO').first().json;\nconst state = String($json.estado_anterior ?? '').toLowerCase();\nconst restartStates = Array.isArray(cfg.reiniciar_em_estados) ? cfg.reiniciar_em_estados.map((item) => String(item).toLowerCase()) : [];\nconst precisa = cfg.forcar_restart === true || restartStates.includes(state);\nreturn [{ json: { ...$json, acao: precisa ? 'restart' : 'health_check', precisa_reiniciar: precisa, tentativas: 0 } }];"
+      },
+      "id": "84b4ab10-9afb-4bef-8e35-00e20717c8d2",
+      "name": "Avaliar Necessidade de Manutenção",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bd3ba354-cd16-4ec6-962d-fd909451d7af",
+              "leftValue": "={{ $json.precisa_reiniciar }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "81172636-3035-4877-9deb-68c6f707d8d7",
+      "name": "Precisa Reiniciar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        736,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('INFO').first().json.url_evolution }}/instance/restart/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "19342e2f-f6ae-4a4b-9f86-e311b9c7401e",
+      "name": "2. Forçar Reconexão",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -32
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TSGaCshT6jwZr8dI",
+          "name": "EvolutionApi Flow"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $input.first()?.json ?? {};\nconst base = $('Avaliar Necessidade de Manutenção').item.json;\nconst body = raw.body ?? raw;\nconst status = Number(raw.statusCode ?? 0);\nreturn [{ json: { ...base, restart_http: raw.statusCode ?? null, restart_resposta: body, restart_erro: raw.error?.message ?? body?.message ?? null, restart_aceito: status >= 200 && status < 300 && !raw.error } }];"
+      },
+      "id": "ebca621d-0e4c-4e9d-936d-f875b34b1b79",
+      "name": "Normalizar Restart",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f2144048-662e-481a-9571-09224a0c35b7",
+              "leftValue": "={{ $json.restart_aceito }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2dbed8d4-adb2-4069-9e69-12397ff33d25",
+      "name": "Restart Aceito?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1408,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "a76abab4-a954-4b6f-b227-acef27563d46",
+      "name": "Delay Sincronização",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1632,
+        -32
+      ],
+      "webhookId": "003a174d-1087-4d55-84d5-8d88a6f19e2a"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('INFO').first().json.url_evolution }}/instance/connectionState/{{ encodeURIComponent($json.instancia) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json",
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "ef07c32e-7b8b-4f90-b692-253a669e65f9",
+      "name": "Validar Estado Final",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1856,
+        -32
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TSGaCshT6jwZr8dI",
+          "name": "EvolutionApi Flow"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $input.first()?.json ?? {};\nconst base = $('Normalizar Restart').item.json;\nconst body = raw.body ?? raw;\nconst state = body?.instance?.state ?? body?.state ?? body?.connectionStatus?.state ?? null;\nreturn [{ json: { ...base, estado_final: state, estado_final_http: raw.statusCode ?? null, estado_final_resposta: body, estado_final_erro: raw.error?.message ?? body?.message ?? null, conexao_restabelecida: state === 'open' } }];"
+      },
+      "id": "7537a86e-2b50-495a-a7aa-b3f8104139fa",
+      "name": "Normalizar Estado Final",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d3351452-69c7-4da4-8886-16177393ab30",
+              "leftValue": "={{ $json.conexao_restabelecida }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "36a97302-7dff-4604-82b3-a828da912352",
+      "name": "Conexão Restabelecida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2304,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const j = $json;\nreturn [{ json: { instancia: j.instancia, estado_anterior: j.estado_anterior ?? null, acao: 'restart', estado_final: j.estado_final ?? null, resultado: 'sucesso', tentativas: 1, status_http: j.estado_final_http ?? j.restart_http ?? null, mensagem: j.estado_final_erro ?? null } }];"
+      },
+      "id": "23459a77-0e19-42fc-969b-e9384e793d96",
+      "name": "Registrar Resultado - Sucesso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2528,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const j = $json;\nreturn [{ json: { instancia: j.instancia, estado_anterior: j.estado_anterior ?? null, acao: 'restart', estado_final: j.estado_final ?? null, resultado: 'falha', tentativas: 1, status_http: j.estado_final_http ?? j.restart_http ?? null, mensagem: j.estado_final_erro ?? 'A conexão não ficou open após o restart' } }];"
+      },
+      "id": "f1cff256-266a-478e-bbb3-e2f05ba99411",
+      "name": "Registrar Resultado - Falha Final",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2528,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const j = $json;\nreturn [{ json: { instancia: j.instancia, estado_anterior: j.estado_anterior ?? null, acao: 'restart', estado_final: null, resultado: 'falha', tentativas: 1, status_http: j.restart_http ?? null, mensagem: j.restart_erro ?? 'A API não aceitou o restart' } }];"
+      },
+      "id": "1834b940-2172-4630-a6b8-c3056e27b916",
+      "name": "Registrar Resultado - Falha no Restart",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const j = $json;\nconst open = String(j.estado_anterior ?? '').toLowerCase() === 'open';\nreturn [{ json: { instancia: j.instancia, estado_anterior: j.estado_anterior ?? null, acao: 'health_check', estado_final: j.estado_anterior ?? null, resultado: open ? 'sucesso' : 'pendente', tentativas: 0, status_http: j.estado_inicial_http ?? null, mensagem: j.estado_inicial_erro ?? (open ? 'Instância já estava open' : 'Nenhuma manutenção executada') } }];"
+      },
+      "id": "a4b36148-01c7-4939-83dd-056c1f2dda75",
+      "name": "Registrar Resultado - Sem Ação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const resultados = $input.all().map((item) => item.json);\nreturn [{ json: { execucao_em: new Date().toISOString(), total: resultados.length, sucessos: resultados.filter((item) => item.resultado === 'sucesso').length, pendentes: resultados.filter((item) => item.resultado === 'pendente').length, falhas: resultados.filter((item) => item.resultado === 'falha').length, resultados } }];"
+      },
+      "id": "247bed82-6d83-491e-bd60-681dbf04fc88",
+      "name": "Resumo da Execução",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        224
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cron (Diário às 4h)": {
+      "main": [
+        [
+          {
+            "node": "INFO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "INFO": {
+      "main": [
+        [
+          {
+            "node": "Listar Instâncias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar Instâncias": {
+      "main": [
+        [
+          {
+            "node": "Preparar Instâncias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Instâncias": {
+      "main": [
+        [
+          {
+            "node": "Processar Cada Instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar Cada Instância": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop": {
+      "main": [
+        [
+          {
+            "node": "Resumo da Execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consultar Estado Inicial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar Estado Inicial": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Estado Inicial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Estado Inicial": {
+      "main": [
+        [
+          {
+            "node": "Avaliar Necessidade de Manutenção",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avaliar Necessidade de Manutenção": {
+      "main": [
+        [
+          {
+            "node": "Precisa Reiniciar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa Reiniciar?": {
+      "main": [
+        [
+          {
+            "node": "Registrar Resultado - Sem Ação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "2. Forçar Reconexão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Forçar Reconexão": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Restart",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Restart": {
+      "main": [
+        [
+          {
+            "node": "Restart Aceito?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restart Aceito?": {
+      "main": [
+        [
+          {
+            "node": "Registrar Resultado - Falha no Restart",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delay Sincronização",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delay Sincronização": {
+      "main": [
+        [
+          {
+            "node": "Validar Estado Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar Estado Final": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Estado Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Estado Final": {
+      "main": [
+        [
+          {
+            "node": "Conexão Restabelecida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conexão Restabelecida?": {
+      "main": [
+        [
+          {
+            "node": "Registrar Resultado - Falha Final",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar Resultado - Sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Resultado - Sem Ação": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Resultado - Falha no Restart": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Resultado - Falha Final": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Resultado - Sucesso": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "binaryMode": "separate"
+  },
+  "versionId": "c4b7a714-153c-44b8-ba1d-9d2f6e81e295",
+  "meta": {
+    "instanceId": "9f769af33e9c8cdfc44e726022a0e6b9f585fd6f2577f3c000a6028827d25ddd"
+  },
+  "nodeGroups": [],
+  "id": "evolution-instancias-v2-happy-path",
+  "tags": [
+    {
+      "name": "WhatsApp"
+    }
+  ]
+}

@@ -12,6 +12,8 @@ Projeto dedicado à manutenção controlada das instâncias Evolution API pelo n
 ## Artefatos
 
 - [Diagnóstico V1](docs/01-diagnostico-v1.md)
+- [V2 — teste feliz](workflow/Easypanel%20%2B%20Evolution%20-%20Gest%C3%A3o%20de%20Inst%C3%A2ncias%20V2%20-%20Happy%20Path.json)
+- [V2 — instruções de teste feliz](docs/03-v2-happy-path.md)
 - [Workflow original redigido](workflow/Easypanel%20%2B%20Evolution%20-%20Gest%C3%A3o%20de%20Inst%C3%A2ncias.redacted.json)
 - [Hash SHA-256 do original local](workflow/ORIGINAL-SHA256.txt)
 
