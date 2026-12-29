@@ -1,0 +1,247 @@
+{
+  "name": "Easypanel + Evolution - Gestão de Instâncias",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 4 * * *"
+            }
+          ]
+        }
+      },
+      "id": "e8b0e3b8-8c05-4022-9ace-40446b4e1218",
+      "name": "Cron (Diário às 4h)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "instancias",
+        "options": {}
+      },
+      "id": "ed1fc975-5ac1-4e0e-8108-89e539a55d5b",
+      "name": "Processar Cada Instância",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        208,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $('INFO').first().json.url_evolution }}/instance/logout/{{ $json.instancias }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "f81aad7f-3d5a-483f-ba5a-ed6096db72a9",
+      "name": "1. Desconectar Socket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        -16
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TSGaCshT6jwZr8dI",
+          "name": "EvolutionApi Flow"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": 10
+      },
+      "id": "a76abab4-a954-4b6f-b227-acef27563d46",
+      "name": "Delay Sincronização",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        896,
+        -16
+      ],
+      "webhookId": "003a174d-1087-4d55-84d5-8d88a6f19e2a"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node[\"INFO\"].json.url_evolution }}/instance/restart/{{ $('Loop').item.json.instancias }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "19342e2f-f6ae-4a4b-9f86-e311b9c7401e",
+      "name": "2. Forçar Reconexão",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1136,
+        -16
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TSGaCshT6jwZr8dI",
+          "name": "EvolutionApi Flow"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        416,
+        -32
+      ],
+      "id": "cf0da4c9-afd6-4bfc-a9a4-f9bcd5b25135",
+      "name": "Loop"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "inst1",
+              "name": "instancias",
+              "value": "[\"atendimento\", \"pessoal\"]",
+              "type": "array"
+            },
+            {
+              "id": "url_api",
+              "name": "url_evolution",
+              "value": "https://evo-api.energialimpa.live",
+              "type": "string"
+            },
+            {
+              "id": "key_global",
+              "name": "global_api_key",
+              "value": "REDACTED_SECRET_USE_N8N_CREDENTIAL",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d198b495-c24d-4002-9763-ac7ae453efc0",
+      "name": "INFO",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -16,
+        -32
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cron (Diário às 4h)": {
+      "main": [
+        [
+          {
+            "node": "INFO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar Cada Instância": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Desconectar Socket": {
+      "main": [
+        [
+          {
+            "node": "Delay Sincronização",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delay Sincronização": {
+      "main": [
+        [
+          {
+            "node": "2. Forçar Reconexão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop": {
+      "main": [
+        [],
+        [
+          {
+            "node": "1. Desconectar Socket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "INFO": {
+      "main": [
+        [
+          {
+            "node": "Processar Cada Instância",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Forçar Reconexão": {
+      "main": [
+        [
+          {
+            "node": "Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "cf3fda9f-3c2b-415b-ab74-339dab0615a9",
+  "meta": {
+    "instanceId": "9f769af33e9c8cdfc44e726022a0e6b9f585fd6f2577f3c000a6028827d25ddd"
+  },
+  "nodeGroups": [],
+  "id": "rKmHdTVgra9G6xNu",
+  "tags": [
+    {
+      "updatedAt": "2026-02-12T19:52:12.625Z",
+      "createdAt": "2026-02-12T19:52:12.625Z",
+      "id": "7ZLtSayTxljfexvn",
+      "name": "WhatsApp"
+    }
+  ]
+}
