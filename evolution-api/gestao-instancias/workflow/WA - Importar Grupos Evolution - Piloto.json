@@ -1,0 +1,207 @@
+{
+  "name": "WA - Importar Grupos Evolution - Piloto",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "fff542e2-3fe8-4e7b-8db1-d055cdf06f76",
+      "name": "Iniciar Importação Piloto",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1213d1a-de00-486f-8d26-65f93018760f",
+              "name": "instancia",
+              "value": "atendimento",
+              "type": "string"
+            },
+            {
+              "id": "8c40b6e4-b9fd-477a-8ca4-57a96a4d0109",
+              "name": "tpo_cliente_novo",
+              "value": "PENDENTE",
+              "type": "string"
+            },
+            {
+              "id": "e5b15cb1-3a2d-470a-a792-464d2ca7afd1",
+              "name": "ind_ativo_novo",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "63007307-8e6c-4398-b7db-a62625ee1f50",
+              "name": "status_envio_novo",
+              "value": 0,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7c8b9642-3929-47e7-a287-63d930a9dd9b",
+      "name": "CONFIG Importação",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -736,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "groups-api",
+        "operation": "fetch-groups",
+        "instanceName": "atendimento",
+        "searchMethod": "fetchAll"
+      },
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        0
+      ],
+      "id": "33b90eb9-b317-49d4-940d-265853603540",
+      "name": "Buscar grupos (atendimento)",
+      "credentials": {
+        "evolutionApi": {
+          "id": "TfwlcFDima9nOeI5",
+          "name": "Evo N8N"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $input.first()?.json ?? {};\nconst groups = Array.isArray(raw.data)\n  ? raw.data\n  : (Array.isArray(raw.body?.data) ? raw.body.data : []);\nconst cfg = $('CONFIG Importação').first().json;\n\nreturn groups\n  .filter((group) => group?.id && group?.subject)\n  .map((group) => {\n    const nome = String(group.subject).trim();\n    const idDestino = String(group.id).trim();\n    const b64 = (value) => Buffer.from(String(value ?? ''), 'utf8').toString('base64');\n    return {\n      json: {\n        id_destino: idDestino,\n        dsc_nome: nome,\n        ind_instancia: cfg.instancia,\n        tpo_cliente_novo: cfg.tpo_cliente_novo,\n        ind_ativo_novo: cfg.ind_ativo_novo,\n        status_envio_novo: cfg.status_envio_novo,\n        dsc_nome_b64: b64(nome),\n        id_destino_b64: b64(idDestino),\n        ind_instancia_b64: b64(cfg.instancia),\n        tpo_cliente_b64: b64(cfg.tpo_cliente_novo),\n        is_community: group.isCommunity === true,\n        group_size: group.size ?? null,\n        origem: 'evolution_api_fetch_groups'\n      }\n    };\n  });"
+      },
+      "id": "b94a205f-6626-4022-b9b7-bf8aa5845fc0",
+      "name": "Normalizar Grupos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -256,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO WA_grupos_divulgacao\n  (dsc_nome, id_destino, tpo_cliente, ind_instancia, ind_ativo, status_envio, dth_situacao)\nVALUES\n  (CONVERT(FROM_BASE64($1) USING utf8mb4),\n   CONVERT(FROM_BASE64($2) USING utf8mb4),\n   CONVERT(FROM_BASE64($3) USING utf8mb4),\n   CONVERT(FROM_BASE64($4) USING utf8mb4),\n   $5,\n   $6,\n   NOW())\nON DUPLICATE KEY UPDATE\n  dsc_nome = VALUES(dsc_nome),\n  ind_instancia = VALUES(ind_instancia),\n  dth_situacao = VALUES(dth_situacao);",
+        "options": {
+          "queryReplacement": "={{ $json.dsc_nome_b64 }},{{ $json.id_destino_b64 }},{{ $json.tpo_cliente_b64 }},{{ $json.ind_instancia_b64 }},{{ $json.ind_ativo_novo }},{{ $json.status_envio_novo }}",
+          "queryBatching": "independently"
+        }
+      },
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "e91bbf26-d84e-4aba-b7ac-436524358dc0",
+      "name": "Upsert Grupos (piloto)",
+      "credentials": {
+        "mySql": {
+          "id": "z8fcfJ75xxXxELvm",
+          "name": "PEL N8N Automações"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.all();\nconst erros = items.filter((item) => item.json?.error || item.json?.message);\nreturn [{ json: {\n  execucao_em: new Date().toISOString(),\n  instancia: 'atendimento',\n  total_enviados_ao_banco: items.length,\n  total_com_erro: erros.length,\n  resultado: erros.length ? 'parcial' : 'sucesso',\n  observacao: 'Novos grupos entram como PENDENTE/ind_ativo=0; registros existentes preservam a gestão manual.'\n} }];"
+      },
+      "id": "fbcd35b1-0163-4d3f-bf24-6d0f67fb16c8",
+      "name": "Resumo Importação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Iniciar Importação Piloto": {
+      "main": [
+        [
+          {
+            "node": "CONFIG Importação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CONFIG Importação": {
+      "main": [
+        [
+          {
+            "node": "Buscar grupos (atendimento)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar grupos (atendimento)": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Grupos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Grupos": {
+      "main": [
+        [
+          {
+            "node": "Upsert Grupos (piloto)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Grupos (piloto)": {
+      "main": [
+        [
+          {
+            "node": "Resumo Importação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "binaryMode": "separate"
+  },
+  "versionId": "5617fe98-e445-499f-a924-02fbdd31a13f",
+  "meta": {
+    "instanceId": "9f769af33e9c8cdfc44e726022a0e6b9f585fd6f2577f3c000a6028827d25ddd"
+  },
+  "nodeGroups": [],
+  "id": "wa-importar-grupos-evolution-piloto",
+  "tags": [
+    {
+      "name": "WhatsApp"
+    }
+  ]
+}
